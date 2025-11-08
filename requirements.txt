@@ -1,0 +1,19 @@
+# núcleo do jogo
+pygame
+
+# utilidades matemáticas / físicas leves
+numpy
+
+# manipulação de imagens (pré-processar tiles/sprites)
+Pillow
+
+# depuração e checagem de tipos
+mypy
+
+# testes opcionais (para testar física, IA etc.)
+pytest
+
+# efeitos sonoros opcionais (biblioteca de som retro)
+pyfxr
+# animações / tweening opcionais
+pytweening
