@@ -22,14 +22,13 @@ class CollisionChecker:
             entity.y = self.gp.screen_height - entity.h
 
     # ---------------------------------------------------------
-    # Colisão player × cobra
+    # Colisão player × inimigo — APENAS push-apart, sem dano.
+    # Dano por toque é exclusivo do Jaguar (em jaguar.update).
+    # Cobra e Gorila só batem via animação de ataque.
     # ---------------------------------------------------------
     def check_collision(self, player, snake):
         import pygame
-        player_rect = player.get_rect()
-        snake_rect = snake.get_rect()
-
-        if player_rect.colliderect(snake_rect):
+        if player.get_rect().colliderect(snake.get_rect()):
             self.resolve_collision(player, snake)
             return True
         return False
@@ -100,14 +99,9 @@ class CollisionChecker:
     # Verifica ataques (player × cobras)
     # ---------------------------------------------------------
     def check_attack_collision(self, player: Player, snakes: list[Snake]):
-        for snake in snakes[:]:  # cópia da lista (para remoção segura)
-            atk_rect = player.get_attack_rect()
-            if not atk_rect:
-                continue
-
+        atk_rect = player.get_attack_rect()
+        if not atk_rect:
+            return
+        for snake in snakes:
             if atk_rect.colliderect(snake.get_rect()):
-                print(f"Colisão detectada com: {snake.__class__.__name__}")
                 snake.health -= player.damage
-
-                if snake.health <= 0:
-                    snakes.remove(snake)

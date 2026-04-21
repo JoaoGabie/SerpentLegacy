@@ -62,6 +62,7 @@ class Snake(Enemy):
 
         self._attack_lock_x = 0
         self._attack_lock_y = 0
+        self.kill_registered = False
 
         # Carrega os sprites (agora em 48x48)
         self.load_sprites()
@@ -121,6 +122,25 @@ class Snake(Enemy):
         self._attack_lock_x = self.x
         self._attack_lock_y = self.y
 
+    def _get_attack_rect(self) -> pygame.Rect:
+        reach = int(self.attack_range + self.w)
+        atk_h = int(self.h)
+        cx = int(self._attack_lock_x + self.w / 2)
+        cy = int(self._attack_lock_y)
+        if self.facing_right:
+            return pygame.Rect(cx, cy, reach, atk_h)
+        else:
+            return pygame.Rect(cx - reach, cy, reach, atk_h)
+
+    def is_done(self) -> bool:
+        """True quando a animação de morte terminou e a cobra pode ser removida."""
+        if not self.is_dying:
+            return False
+        dying_sprites = self.get_sprite_list("dying")
+        if not dying_sprites:
+            return True
+        return self.sprite_num >= len(dying_sprites) - 1
+
     def update(self, player: "Player") -> None:
         if self.health <= 0 and not self.is_dying:
             self.is_dying = True
@@ -145,7 +165,7 @@ class Snake(Enemy):
             self.update_animation(attack_sprites, self.attack_animation_speed)
 
             if self.sprite_num in self.when_apply_damage_in_frames and not self.damage_applied_this_attack:
-                if self.get_rect().colliderect(player.get_rect()):
+                if self._get_attack_rect().colliderect(player.get_rect()):
                     player.take_damage(self.damage)
                 self.damage_applied_this_attack = True
 
@@ -209,4 +229,6 @@ class Snake(Enemy):
             screen.blit(current_image, (self.x, self.y))
 
         if self.gp.key_handler.debug_button:
-            pygame.draw.rect(screen, (255, 0, 0, 150), self.get_rect(), 2)
+            pygame.draw.rect(screen, (255, 0, 0), self.get_rect(), 2)
+            if self.is_attacking:
+                pygame.draw.rect(screen, (255, 165, 0), self._get_attack_rect(), 2)

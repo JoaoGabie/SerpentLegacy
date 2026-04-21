@@ -12,8 +12,10 @@ class ScoreHandler:
         self.gp = gp
         self.score = 0
         self.points_map = {
-            'snake': 25,
-            # Adicione outros tipos de inimigos e seus pontos aqui
+            'snake':   5,
+            'Gorilla': 15,
+            'jaguar':  8,
+            'Eagle':   10,
         }
 
         # Carrega a fonte 8-bit
@@ -51,16 +53,29 @@ class ScoreHandler:
         pass  # Nenhuma lógica de update por enquanto
 
     def draw(self, screen: pygame.Surface):
-        """Desenha o HUD de pontuação na tela com uma sombra."""
-        score_text = f"SCORE: {self.score:06d}"  # Formata com 6 dígitos, ex: 000125
-
-        # Posição (topo esquerdo)
         x, y = 15, 10
 
-        # 1. Desenha a sombra
-        text_surf_shadow = self.font.render(score_text, True, self.shadow_color)
-        screen.blit(text_surf_shadow, (x + self.shadow_offset, y + self.shadow_offset))
+        score_text = f"SCORE: {self.score:06d}"
+        shadow = self.font.render(score_text, True, self.shadow_color)
+        screen.blit(shadow, (x + self.shadow_offset, y + self.shadow_offset))
+        screen.blit(self.font.render(score_text, True, self.color), (x, y))
 
-        # 2. Desenha o texto principal
-        text_surf = self.font.render(score_text, True, self.color)
-        screen.blit(text_surf, (x, y))
+        score_h = self.font.get_height()
+        hp_y = y + score_h + 4
+
+        hp_text = "HP: "
+        hp_label = self.font.render(hp_text, True, self.color)
+        screen.blit(self.font.render(hp_text, True, self.shadow_color),
+                    (x + self.shadow_offset, hp_y + self.shadow_offset))
+        screen.blit(hp_label, (x, hp_y))
+
+        heart_size = score_h - 4
+        heart_gap = 4
+        label_w = self.font.size(hp_text)[0]
+        hx = x + label_w
+
+        player = self.gp.player
+        for i in range(player.max_health):
+            color = (220, 40, 40) if i < player.health else (80, 80, 80)
+            pygame.draw.rect(screen, color, (hx, hp_y + 2, heart_size, heart_size - 2))
+            hx += heart_size + heart_gap

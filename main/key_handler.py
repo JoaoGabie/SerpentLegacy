@@ -33,8 +33,8 @@ class KeyHandler:
                 self.button_attack_pressed = True
             elif code == pygame.K_RETURN:
                 self.pause_button = True
-            elif code == pygame.K_F12:
-                self.debug_button = True
+            elif code == pygame.K_f:
+                self.debug_button = not self.debug_button
 
         elif event.type == pygame.KEYUP:
             code = event.key
@@ -50,8 +50,8 @@ class KeyHandler:
                 self.button_attack_pressed = False
             elif code == pygame.K_RETURN:
                 self.pause_button = False
-            elif code == pygame.K_F12:
-                self.debug_button = False
+            elif code == pygame.K_f:
+                pass  # toggle já feito no KEYDOWN
 
     def __repr__(self):
         """Para debug opcional (F12 no Java)."""

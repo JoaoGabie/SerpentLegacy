@@ -1,13 +1,40 @@
-# difficulty_handler.py
 from __future__ import annotations
 from dataclasses import dataclass, asdict
 from typing import Dict, Set, Literal
 
-EntityType = Literal["player", "snake", "gorilla", "eagle", "jaguar"]
+EntityType = Literal["player", "snake", "Gorilla", "Eagle", "jaguar"]
 
-# ---------------------------
-# Dataclasses de parâmetros
-# ---------------------------
+# ===========================================================================
+# TABELA DE BALANCEAMENTO — edite aqui para ajustar a dificuldade
+# ===========================================================================
+#
+#  score_min       : score mínimo para entrar neste tier
+#  speed_mult      : multiplicador de velocidade dos inimigos  (1.0 = base)
+#  health_mult     : multiplicador de vida dos inimigos        (1.0 = base)
+#  damage_mult     : multiplicador de dano dos inimigos        (1.0 = base)
+#  attack_cd_mult  : multiplicador do cooldown de ataque       (< 1 = mais agressivo)
+#  spawn_interval  : segundos entre tentativas de spawn        (menor = mais rápido)
+#  spawn_batch     : quantos inimigos por leva
+#  spawn_max       : teto de inimigos simultâneos na tela
+#
+#  Nota: spawn_interval/batch/max são por tipo de inimigo —
+#        cada tipo tem seu próprio budget base multiplicado por esses valores.
+# ===========================================================================
+
+DIFFICULTY_TIERS = [
+    # score  speed   hp    dmg  atk_cd  interval  batch  max
+    (   0,   1.00,  1.0,  1.0,  1.00,    3.5,     1,     3),  # Tier 1 — início   (lento)
+    (  50,   1.00,  1.0,  1.0,  0.95,    3.0,     1,     5),  # Tier 2 — 10 kills
+    ( 150,   1.10,  1.0,  1.0,  0.90,    2.5,     2,     7),  # Tier 3 — 30 kills (1º speed boost)
+    ( 300,   1.20,  1.5,  1.0,  0.85,    2.0,     2,    10),  # Tier 4 — 60 kills
+    ( 500,   1.30,  1.5,  1.0,  0.80,    1.6,     3,    13),  # Tier 5 — 100 kills
+    ( 750,   1.40,  2.0,  2.0,  0.75,    1.2,     3,    16),  # Tier 6 — 150 kills
+    (1000,   1.50,  2.0,  2.0,  0.70,    0.9,     4,    20),  # Tier 7 — 200 kills
+]
+
+# ===========================================================================
+# Dataclasses de parâmetros (não edite — são estruturas internas)
+# ===========================================================================
 
 @dataclass
 class CommonParams:
@@ -16,169 +43,215 @@ class CommonParams:
 
 @dataclass
 class PlayerParams(CommonParams):
-    # movimentação
     dash_speed: float = 0.0
-    # dano/iframes
     base_damage: int = 1
-    invulnerability_frames: int = 45  # ~0.75s @60fps
-    # combate
-    attack_delay: float = 6.5 # <-- ADICIONADO AQUI
-    attack_damage_frame: int = 4 # Frame que ativa a hitbox
-    # UI / QoL
+    invulnerability_frames: int = 60
+    attack_delay: float = 6.5
+    attack_damage_frame: int = 4
     pickup_radius: float = 32.0
+
 @dataclass
 class EnemyParams(CommonParams):
     damage: int = 1
-    # ataque
     attack_cooldown: int = 30
     attack_animation_speed: int = 3
-    when_apply_damage_in_frames: Set[int] = None  # {6, 8}
+    when_apply_damage_in_frames: Set[int] = None
     attack_range: float = 24.0
     follow_stop_distance: float = 0.0
-    # animação de movimento
     walking_animation_speed: int = 8
-    # caps específicos (opcionais)
-    touch_damage_only: bool = False  # p/ inimigo que só “encosta”
+    touch_damage_only: bool = False
+    curve_strength: float = 0.0   # jaguar: quanto curva em direção ao player por frame
 
-# Orçamento de spawn por tipo
 @dataclass
 class SpawnBudget:
-    interval: float      # segundos entre tentativas
-    batch: int           # quantos por leva
-    max_alive: int       # teto simultâneo
+    interval: float
+    batch: int
+    max_alive: int
 
-# ---------------------------
-# Handler de Dificuldade
-# ---------------------------
+# ===========================================================================
+# DifficultyHandler
+# ===========================================================================
 
 class DifficultyHandler:
-    """
-    Mantém T-O-D-O-S os parâmetros de entidades e a curva de dificuldade.
-    Não importe GamePanel aqui. Passe dependências via __init__.
-    """
 
     def __init__(self, *, tile_size: int, fps: int = 60):
         self.tile_size = tile_size
         self.fps = fps
-
         T = tile_size
 
-        # ====== BASELINE: Player ======
+        # --- Player ---
         self._player = PlayerParams(
             speed=4,
             health=6,
             dash_speed=4.0,
             base_damage=1,
-            invulnerability_frames=0.5,  # 0.75s
-            attack_delay=6.5,  # <-- ADICIONADO AQUI
-            attack_damage_frame=4,  # <-- ADICIONADO AQUI
+            invulnerability_frames=60,
+            attack_delay=6.5,
+            attack_damage_frame=4,
             pickup_radius=T * 0.6,
         )
 
-        # ====== BASELINE: Snake ======
-        self._snake = EnemyParams(
-            speed=2,
-            health=1,
-            damage=1,
-            attack_cooldown=45,                # 0.5s
-            attack_animation_speed=3,
-            when_apply_damage_in_frames={6,8}, # 0-based nos 10 frames
-            attack_range=T * 0.45,
-            follow_stop_distance=10,
-            walking_animation_speed=8,
-            touch_damage_only=False,
-        )
-
-        # ====== BASELINE: Gorilla (exemplo: mais lento, bate forte) ======
-        self._gorilla = EnemyParams(
-            speed=2,
-            health=3,
-            damage=1,
-            attack_cooldown=30,  # 0.5s
-            attack_animation_speed=3,
-            when_apply_damage_in_frames={6, 8},  # 0-based nos 10 frames
-            attack_range=T * 0.45,
-            follow_stop_distance=0,
-            walking_animation_speed=8,
-            touch_damage_only=False,
-        )
-
-        # ====== BASELINE: Eagle (exemplo: rápido, dive) ======
-        self._eagle = EnemyParams(
-            speed=3.2,
-            health=2,
-            damage=1,
-            attack_cooldown=35,
-            attack_animation_speed=2,
-            when_apply_damage_in_frames={4,5},
-            attack_range=T * 0.75,
-            follow_stop_distance=0,
-            walking_animation_speed=6,
-            touch_damage_only=True,  # pode ser “toque” no dive
-        )
-
-        # ====== BASELINE: Jaguar (rápido e agressivo) ======
-        self._jaguar = EnemyParams(
-            speed=3.0,
-            health=5,
-            damage=2,
-            attack_cooldown=28,
-            attack_animation_speed=2,
-            when_apply_damage_in_frames={5,6},
-            attack_range=T * 0.6,
-            follow_stop_distance=0,
-            walking_animation_speed=6,
-        )
-
-        # ====== SPAWN baseline por tipo ======
-        self._spawn_base: Dict[str, SpawnBudget] = {
-            "snake":   SpawnBudget(interval=3.0, batch=1, max_alive=6),
-            "gorilla": SpawnBudget(interval=7.0, batch=1, max_alive=3),
-            "eagle":   SpawnBudget(interval=4.0, batch=2, max_alive=8),
-            "jaguar":  SpawnBudget(interval=5.0, batch=1, max_alive=5),
+        # --- Inimigos base (stats sem scaling) ---
+        self._enemies: Dict[str, EnemyParams] = {
+            "snake": EnemyParams(
+                speed=1.5,
+                health=1,
+                damage=1,
+                attack_cooldown=45,
+                attack_animation_speed=3,
+                when_apply_damage_in_frames={6, 8},
+                attack_range=T * 0.45,
+                follow_stop_distance=10,
+                walking_animation_speed=8,
+                touch_damage_only=False,
+            ),
+            "Gorilla": EnemyParams(
+                speed=1.0,                          # lento
+                health=4,
+                damage=2,                           # base; sobe p/ 3 no tier 6+
+                attack_cooldown=60,                 # 1s entre ataques @60fps
+                attack_animation_speed=1,           # 1 tick por frame (50 frames total)
+                when_apply_damage_in_frames={28,29,30},  # janela de dano (frames 28-30/50)
+                attack_range=T * 1.1,               # alcance grande
+                follow_stop_distance=20,
+                walking_animation_speed=14,         # animação lenta
+                touch_damage_only=False,
+            ),
+            "Eagle": EnemyParams(
+                speed=3.2,
+                health=2,
+                damage=1,
+                attack_cooldown=35,
+                attack_animation_speed=2,
+                when_apply_damage_in_frames={4, 5},
+                attack_range=T * 0.75,
+                follow_stop_distance=0,
+                walking_animation_speed=6,
+                touch_damage_only=True,
+            ),
+            "jaguar": EnemyParams(
+                speed=5.0,                          # rápida
+                health=2,
+                damage=1,                           # base; sobe p/ 2 no tier 5+
+                attack_cooldown=0,
+                attack_animation_speed=1,
+                when_apply_damage_in_frames=set(),
+                attack_range=0,
+                follow_stop_distance=0,
+                walking_animation_speed=1,
+                touch_damage_only=True,
+                curve_strength=0.0,                 # sem curva no início
+            ),
         }
 
-        # ====== Parâmetros de escalonamento (tempo/score) ======
-        self.time_scale_per_min = 0.10   # +10% a cada minuto
-        self.score_scale_per_500 = 0.08  # +8% a cada 500 pts
+        # Progressão de spawn por tipo — lista de (score_min, interval, batch, max_alive).
+        # O sistema usa a última entrada cuja score_min <= score atual.
+        # Tipos ausentes do dict ou sem entrada válida não spawnam.
+        self._spawn_base: Dict[str, list] = {
+            # score   interval  batch  max
+            "snake": [
+                (  0,   3.5,    1,    3),
+                ( 50,   3.0,    1,    5),
+                (150,   2.5,    2,    7),
+                (300,   2.0,    2,   10),
+                (500,   1.6,    3,   13),
+                (750,   1.2,    3,   16),
+                (1000,  0.9,    4,   20),
+            ],
+            "Gorilla": [
+                # unlocks no Tier 4 (300 pts = ~60 kills)
+                (300,   9.0,    1,    1),
+                (500,   7.5,    1,    2),
+                (750,   6.0,    1,    3),
+                (1000,  5.0,    1,    3),
+            ],
+            "jaguar": [
+                # score = kills * 5  →  kills necessários
+                ( 50,   18.0,    1,    1),   # 10 kills  — aparece raramente
+                (150,   14.0,    1,    1),   # 30 kills
+                (300,   11.0,    1,    2),   # 60 kills  — segundo pode aparecer
+                (500,    8.0,    1,    2),   # 100 kills
+                (750,    6.0,    1,    3),   # 150 kills
+                (1000,   4.5,    1,    3),   # 200 kills
+            ],
+            "Eagle": [
+                # desbloqueada no mid-level (~60 kills)
+                (300,   18.0,    1,    1),
+                (500,   13.0,    1,    2),
+                (750,    9.0,    1,    3),
+                (1000,   6.0,    2,    4),
+            ],
+        }
 
-        # ====== Waves ======
+        # Waves (boost temporário de spawn)
         self.wave_period_s   = 40
         self.wave_duration_s = 10
-        self.wave_spawn_boost = 1.8
+        self.wave_spawn_boost = 1.6   # multiplicador de batch durante a wave
 
-    # ---------------------------
-    # API de leitura ("export")
-    # ---------------------------
+    # -----------------------------------------------------------------------
+    # Tier lookup
+    # -----------------------------------------------------------------------
+
+    def get_tier_index(self, score: int) -> int:
+        """Retorna o índice do tier atual (0-based)."""
+        idx = 0
+        for i, row in enumerate(DIFFICULTY_TIERS):
+            if score >= row[0]:
+                idx = i
+        return idx
+
+    def get_tier(self, score: int) -> tuple:
+        return DIFFICULTY_TIERS[self.get_tier_index(score)]
+
+    # -----------------------------------------------------------------------
+    # API pública
+    # -----------------------------------------------------------------------
 
     def get_player_params(self, *, elapsed_s: float = 0, score: int = 0) -> dict:
-        """
-        Retorna dict para o Player; pode aplicar scaling leve (ex.: vida não escalar).
-        """
-        p = self._player
-        # exemplo: não escalar health do player; pode escalar pickup_radius levemente
-        scale = self._scale_factor(elapsed_s, score, clamp=1.2)  # clamp suave
-        out = asdict(p)
-        out["pickup_radius"] = p.pickup_radius * (1.0 + 0.05 * (scale - 1.0))
-        return out
+        return asdict(self._player)
 
     def get_enemy_params(self, enemy_type: EntityType, *, elapsed_s: float = 0, score: int = 0) -> dict:
-        """
-        Retorna dict para uma entidade inimiga já com scaling aplicado.
-        """
-        base = self._get_base_enemy(enemy_type)
-        scale = self._scale_factor(elapsed_s, score, clamp=2.0)
+        base = self._enemies.get(enemy_type)
+        if base is None:
+            raise KeyError(f"Unknown enemy type: {enemy_type}")
 
-        # Exemplo de política de scaling:
-        speed  = min(base.speed  * min(1.5, scale), base.speed + 1.2)
-        health = int(round(base.health * min(2.0, scale)))
-        damage = int(round(base.damage * min(2.0, scale)))
+        tier_idx = self.get_tier_index(score)
+        _, speed_m, hp_m, dmg_m, cd_m, _, _, _ = self.get_tier(score)
 
-        attack_cd = max(18, int(base.attack_cooldown / min(1.3, scale)))  # ataca um pouco mais rápido
-        walk_spd  = max(5, int(base.walking_animation_speed / min(1.2, scale)))
-        atk_anim  = max(2, int(base.attack_animation_speed  / min(1.2, scale)))
+        speed  = min(base.speed * 1.5, base.speed * speed_m)
+        health = max(1, int(round(base.health * hp_m)))
+
+        # Gorila tem dano próprio (2 base → 3 no tier 6+), sem escalar pelo dmg_m geral
+        telegraph_duration = 0.0   # só Eagle usa
+        if enemy_type == "Gorilla":
+            damage    = 3 if tier_idx >= 5 else 2
+            attack_cd = max(40, int(base.attack_cooldown * cd_m))  # mínimo ~0.67s
+            atk_anim  = base.attack_animation_speed
+            curve     = 0.0
+        elif enemy_type == "jaguar":
+            damage    = 2 if tier_idx >= 4 else 1
+            attack_cd = 0
+            atk_anim  = 1
+            curve_table = {4: 0.012, 5: 0.022, 6: 0.032}
+            curve = curve_table.get(tier_idx, 0.0)
+        elif enemy_type == "Eagle":
+            damage    = max(1, int(round(base.damage * dmg_m)))
+            attack_cd = 0
+            atk_anim  = 1
+            curve     = 0.0
+            # Quanto mais alto o tier, menor o tempo de aviso
+            telegraph_table = {3: 2.2, 4: 1.7, 5: 1.2, 6: 0.8}
+            telegraph_duration = telegraph_table.get(tier_idx, 2.2)
+        else:
+            damage    = max(1, int(round(base.damage * dmg_m)))
+            attack_cd = max(15, int(base.attack_cooldown * cd_m))
+            atk_anim  = max(2, int(base.attack_animation_speed * cd_m))
+            curve     = 0.0
+
+        anim_speed = max(2, int(base.walking_animation_speed * cd_m))
 
         return {
+            "type": enemy_type,
             "speed": speed,
             "health": health,
             "damage": damage,
@@ -187,50 +260,41 @@ class DifficultyHandler:
             "when_apply_damage_in_frames": set(base.when_apply_damage_in_frames or set()),
             "attack_range": base.attack_range,
             "follow_stop_distance": base.follow_stop_distance,
-            "walking_animation_speed": walk_spd,
+            "walking_animation_speed": anim_speed,
             "touch_damage_only": base.touch_damage_only,
+            "curve_strength": curve,
+            "telegraph_duration": telegraph_duration,
         }
 
     def get_spawn_budget(self, *, elapsed_s: float, score: int) -> Dict[str, dict]:
-        """
-        Orçamento de spawn (interval/batch/max_alive) por tipo + waves.
-        """
-        scale = self._scale_factor(elapsed_s, score, clamp=2.0)
+        """Retorna budget por tipo, usando a progressão específica de cada inimigo."""
         wave_boost = self.wave_spawn_boost if self.is_wave_active(elapsed_s) else 1.0
-
         out: Dict[str, dict] = {}
-        for etype, base in self._spawn_base.items():
-            interval = max(0.8, base.interval / min(2.0, scale) / wave_boost)
-            batch    = min(6, int(round(base.batch * min(2.2, scale) * wave_boost)))
-            max_alive = min(30, int(round(base.max_alive * min(2.0, scale))))
-            out[etype] = {"interval": interval, "batch": batch, "max_alive": max_alive}
+        for etype, progression in self._spawn_base.items():
+            config = None
+            for (min_score, interval, batch, max_alive) in progression:
+                if score >= min_score:
+                    config = (interval, batch, max_alive)
+            if config is None:
+                continue  # tipo ainda não desbloqueado
+            interval, batch, max_alive = config
+            out[etype] = {
+                "interval": interval,
+                "batch": min(8, int(round(batch * wave_boost))),
+                "max_alive": max_alive,
+            }
         return out
 
-    # ---------------------------
-    # Waves & scaling helpers
-    # ---------------------------
+    # -----------------------------------------------------------------------
+    # Waves
+    # -----------------------------------------------------------------------
 
     def is_wave_active(self, elapsed_s: float) -> bool:
         if self.wave_duration_s <= 0:
             return False
-        phase = elapsed_s % self.wave_period_s
-        return phase < self.wave_duration_s
+        return (elapsed_s % self.wave_period_s) < self.wave_duration_s
 
     def current_wave_info(self, elapsed_s: float) -> dict:
-        return {
-            "active": self.is_wave_active(elapsed_s),
-            "time_left": max(0.0, self.wave_duration_s - (elapsed_s % self.wave_period_s)) if self.is_wave_active(elapsed_s) else 0.0,
-        }
-
-    def _scale_factor(self, elapsed_s: float, score: int, *, clamp: float = 2.0) -> float:
-        tmin = max(0.0, elapsed_s) / 60.0
-        time_mult  = 1.0 + self.time_scale_per_min * tmin
-        score_mult = 1.0 + self.score_scale_per_500 * (score // 500)
-        return min(clamp, max(1.0, time_mult * score_mult))
-
-    def _get_base_enemy(self, enemy_type: EntityType) -> EnemyParams:
-        if enemy_type == "snake":   return self._snake
-        if enemy_type == "gorilla": return self._gorilla
-        if enemy_type == "eagle":   return self._eagle
-        if enemy_type == "jaguar":  return self._jaguar
-        raise KeyError(f"Unknown enemy type: {enemy_type}")
+        active = self.is_wave_active(elapsed_s)
+        time_left = max(0.0, self.wave_duration_s - (elapsed_s % self.wave_period_s)) if active else 0.0
+        return {"active": active, "time_left": time_left}

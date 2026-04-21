@@ -27,6 +27,7 @@ class Player(Entity):
         self.speed = params['speed']
         self.damage = params['base_damage']
         self.health = params['health']
+        self.max_health = params['health']
 
         # Parâmetros de ataque e invulnerabilidade
         self.attack_frame_delay = params['attack_delay']
@@ -35,6 +36,7 @@ class Player(Entity):
         # --- Atributos de Estado ---
         self.is_invulnerable = False
         self.invulnerability_timer = 0
+        self.god_mode = False
         self.direction = "down"
 
         # --- Variáveis de Tamanho para Sprites ---
@@ -229,7 +231,7 @@ class Player(Entity):
         return self.attack_hitbox if self.is_hitbox_visible else None
 
     def draw(self, screen: pygame.Surface) -> None:
-        if self.is_invulnerable and self.invulnerability_timer % 4 < 2:
+        if self.is_invulnerable and self.invulnerability_timer % 8 < 4:
             return  # Pula o desenho (pisca)
 
         image = None
@@ -311,17 +313,18 @@ class Player(Entity):
             # Fallback se nenhuma imagem for selecionada
             pygame.draw.rect(screen, (255, 0, 255), (draw_x, draw_y, T, T))  # Desenha um quadrado rosa
 
-        if self.is_hitbox_visible or self.i_wanna_see_all_hitboxes:
-            if self.is_hitbox_visible:
-                pygame.draw.rect(screen, (255, 0, 0), self.attack_hitbox, 2)
+        if self.is_hitbox_visible and self.i_wanna_see_all_hitboxes:
+            pygame.draw.rect(screen, (255, 0, 0), self.attack_hitbox, 2)
 
+        if self.i_wanna_see_all_hitboxes:
             solid_rect = pygame.Rect(int(self.x) + self.solid_area.x, int(self.y) + self.solid_area.y,
                                      self.solid_area.width, self.solid_area.height)
             pygame.draw.rect(screen, (0, 255, 0), solid_rect, 2)
 
     def take_damage(self, amount: int) -> None:
+        if self.god_mode:
+            return
         if not self.is_invulnerable:
             self.health -= amount
             self.is_invulnerable = True
             self.invulnerability_timer = self.invulnerability_duration
-            print(f"Player atingido! Vida: {self.health}")
